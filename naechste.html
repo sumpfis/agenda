@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nächste Anlässe</title>
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; }
+  body { padding: 4px; }
+</style>
+</head>
+<body>
+<div id="naechste-anlaesse" class="na-wrap" aria-live="polite">
+  <p class="na-status">Anlässe werden geladen …</p>
+</div>
+
+<style>
+  .na-wrap {
+    --na-rot: #e5001a;
+    --na-karte: #242424;
+    --na-karte-hover: #2d2d2d;
+    --na-text: #ffffff;
+    --na-gedaempft: #b8b8b8;
+    max-width: 720px;
+    margin: 0 auto;
+    display: grid;
+    gap: 12px;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  .na-item {
+    display: flex;
+    align-items: stretch;
+    background: var(--na-karte);
+    border-radius: 12px;
+    overflow: hidden;
+    color: var(--na-text);
+    text-decoration: none;
+    transition: background .15s ease;
+  }
+  a.na-item:hover, a.na-item:focus-visible { background: var(--na-karte-hover); }
+  a.na-item:focus-visible { outline: 3px solid var(--na-rot); outline-offset: 2px; }
+
+  .na-datum {
+    flex: 0 0 84px;
+    background: var(--na-rot);
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 14px 8px;
+    line-height: 1;
+  }
+  .na-tag { font-size: 2rem; font-weight: 800; letter-spacing: -.02em; }
+  .na-monat { font-size: .85rem; font-weight: 600; margin-top: 6px; letter-spacing: .04em; }
+
+  .na-info { padding: 14px 18px; min-width: 0; }
+  .na-titel { font-size: 1.1rem; font-weight: 700; margin: 0; line-height: 1.3; overflow-wrap: anywhere; }
+  .na-meta { font-size: .9rem; color: var(--na-gedaempft); margin: 4px 0 0; }
+
+  .na-status { color: var(--na-gedaempft); text-align: center; margin: 0; }
+
+  @media (max-width: 480px) {
+    .na-datum { flex-basis: 68px; }
+    .na-tag { font-size: 1.6rem; }
+    .na-info { padding: 12px 14px; }
+  }
+</style>
+
+<script>
+(function () {
+  /* ====== HIER ANPASSEN ====== */
+  var AGENDA_URL = "https://sumpfis.github.io/agenda/";
+  var ANZAHL = 3;
+  var LINK_ZUR_AGENDA = true;   // Klick auf einen Anlass öffnet die Agenda
+  /* =========================== */
+
+  var box = document.getElementById("naechste-anlaesse");
+  var MONATE = ["Januar","Februar","März","April","Mai","Juni","Juli","August","September","Oktober","November","Dezember"];
+  var KURZ = ["Jan","Feb","Mär","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Dez"];
+  var M = MONATE.join("|");
+
+  // "30.–31. Januar 2027", "Sa, 16. Januar 2027" oder "30. Jan. – 2. Feb. 2027"
+  var RE_BEREICH = new RegExp("(\\d{1,2})\\.\\s*(" + M + ")?\\s*[\u2010-\u2015\u2212-]\\s*(\\d{1,2})\\.\\s*(" + M + ")\\s+(\\d{4})");
+  var RE_EINZEL  = new RegExp("(\\d{1,2})\\.\\s*(" + M + ")\\s+(\\d{4})");
+
+  function parseDatum(text) {
+    var m = RE_BEREICH.exec(text);
+    if (m) {
+      var endMonat = MONATE.indexOf(m[4]);
+      var startMonat = m[2] ? MONATE.indexOf(m[2]) : endMonat;
+      var jahr = +m[5];
+      return { start: new Date(jahr, startMonat, +m[1]), ende: new Date(jahr, endMonat, +m[3]) };
+    }
+    m = RE_EINZEL.exec(text);
+    if (m) {
+      var d = new Date(+m[3], MONATE.indexOf(m[2]), +m[1]);
+      return { start: d, ende: d };
+    }
+    return null;
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+  function sauber(s) { return (s || "").replace(/\s+/g, " ").trim(); }
+
+  var UEBERSPRINGEN = /^(Mehr|Wo|Wann|Weitere|Details|Anmeldung|Link)\b|\d{1,2}:\d{2}|\bUhr\b|^[\s,;:–-]*$/i;
+
+  function lese(html) {
+    var doc = new DOMParser().parseFromString(html, "text/html");
+    var out = [];
+    doc.querySelectorAll("h2, h3, h4").forEach(function (h) {
+      var titel = sauber(h.textContent);
+      var kontext = h.closest("li, article");
+      var alle = function (el) { return el.querySelectorAll("h1, h2, h3, h4"); };
+      if (kontext) {
+        // Nur die erste Überschrift eines Eintrags ist der Titel (spätere wie «Wo» nicht)
+        if (alle(kontext)[0] !== h) return;
+      } else {
+        kontext = h.closest("section") || h.parentElement;
+        // Überschriften wie «Agenda», die die ganze Liste umschliessen, überspringen
+        if (!kontext || alle(kontext).length > 1) return;
+      }
+      if (!titel) return;
+
+      // Alle Textstücke des Eintrags in Reihenfolge (Links und verschachtelte Tags eingeschlossen)
+      var knoten = [], w = doc.createTreeWalker(kontext, NodeFilter.SHOW_TEXT);
+      while (w.nextNode()) {
+        var t = sauber(w.currentNode.nodeValue);
+        if (t && !/^(SCRIPT|STYLE)$/.test(w.currentNode.parentNode.nodeName)) knoten.push(t);
+      }
+
+      // Datum: erstes Textstück (oder Zusammenzug), das ein Datum ergibt
+      var idx = -1, datum = null, datumText = "", cum = "";
+      for (var i = 0; i < knoten.length; i++) {
+        var d = parseDatum(knoten[i]);
+        if (!d) { cum = (cum + " " + knoten[i]).trim(); d = parseDatum(cum); if (d && cum.length >= 80) d = null; }
+        if (d) { datum = d; idx = i; datumText = knoten[i]; break; }
+        if (cum.length > 80) cum = "";
+      }
+      if (!datum) return;
+
+      // Ort: nächstes sinnvolles Textstück nach dem Datum, sonst der Inhalt unter «Wo»
+      function ersterTreffer(ab) {
+        for (var j = ab; j < knoten.length; j++) {
+          var t = knoten[j];
+          if (t.length > 100 || parseDatum(t)) continue;
+          if (UEBERSPRINGEN.test(t)) { if (/^Mehr|^Weitere/i.test(t)) break; continue; }
+          return t;
+        }
+        return "";
+      }
+      var ort = ersterTreffer(idx + 1);
+      if (!ort) {
+        var wo = knoten.indexOf("Wo");
+        if (wo > -1) ort = ersterTreffer(wo + 1);
+      }
+      out.push({ titel: titel, datum: datum, datumText: datumText, ort: ort });
+    });
+    return out;
+  }
+
+  function render(items) {
+    if (!items.length) {
+      box.innerHTML = '<p class="na-status">Zurzeit sind keine Anlässe geplant.</p>';
+      return;
+    }
+    var tag = LINK_ZUR_AGENDA ? "a" : "div";
+    var href = LINK_ZUR_AGENDA ? ' href="' + esc(AGENDA_URL) + '"' : "";
+    box.innerHTML = items.map(function (e) {
+      var s = e.datum.start;
+      var meta = e.ort ? '<p class="na-meta">' + esc(e.ort) + '</p>' : "";
+      return '<' + tag + ' class="na-item"' + href + '>' +
+        '<div class="na-datum"><span class="na-tag">' + s.getDate() + '</span>' +
+        '<span class="na-monat">' + KURZ[s.getMonth()] + '</span></div>' +
+        '<div class="na-info"><h3 class="na-titel">' + esc(e.titel) + '</h3>' +
+        meta + '</div></' + tag + '>';
+    }).join("");
+  }
+
+  var heute = new Date(); heute.setHours(0, 0, 0, 0);
+
+  fetch(AGENDA_URL, { cache: "no-cache" })
+    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
+    .then(function (html) {
+      var kommende = lese(html)
+        .filter(function (e) { return e.datum.ende >= heute; })
+        .sort(function (a, b) { return a.datum.start - b.datum.start; })
+        .slice(0, ANZAHL);
+      render(kommende);
+    })
+    .catch(function () {
+      box.innerHTML = '<p class="na-status">Die Anlässe konnten gerade nicht geladen werden.</p>';
+    });
+})();
+</script>
+</body>
+</html>
