@@ -16,7 +16,7 @@
 
 <style>
   .na-wrap {
-    --na-rot: #e5001a;
+    --na-rot: #ea3323;
     --na-karte: #242424;
     --na-karte-hover: #2d2d2d;
     --na-text: #ffffff;
@@ -70,9 +70,10 @@
 <script>
 (function () {
   /* ====== HIER ANPASSEN ====== */
-  var AGENDA_URL = "https://sumpfis.github.io/agenda/";
+  var AGENDA_URL = "https://sumpfis.github.io/agenda/";   // Quelle der Daten
+  var LINK_URL = "https://sumpfgluggere.ch/agenda";        // Ziel beim Anklicken
   var ANZAHL = 3;
-  var LINK_ZUR_AGENDA = true;   // Klick auf einen Anlass öffnet die Agenda
+  var LINK_ZUR_AGENDA = true;   // Klick auf einen Anlass öffnet die Agenda-Seite
   /* =========================== */
 
   var box = document.getElementById("naechste-anlaesse");
@@ -169,7 +170,7 @@
       return;
     }
     var tag = LINK_ZUR_AGENDA ? "a" : "div";
-    var href = LINK_ZUR_AGENDA ? ' href="' + esc(AGENDA_URL) + '"' : "";
+    var href = LINK_ZUR_AGENDA ? ' href="' + esc(LINK_URL) + '" target="_top"' : "";
     box.innerHTML = items.map(function (e) {
       var s = e.datum.start;
       var meta = e.ort ? '<p class="na-meta">' + esc(e.ort) + '</p>' : "";
